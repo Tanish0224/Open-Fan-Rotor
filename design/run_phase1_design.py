@@ -12,8 +12,10 @@ Run:  python run_phase1_design.py
 """
 from __future__ import annotations
 
+import argparse
 import json
 import pathlib
+import sys
 from dataclasses import asdict
 
 import numpy as np
@@ -24,12 +26,10 @@ import matplotlib.pyplot as plt
 from openfan_design import (DesignSpec, OpenFanRotorDesign, naca4_section,
                             station_independence_check)
 
-HERE = pathlib.Path(__file__).parent
+HERE = pathlib.Path(__file__).resolve().parent
 RES = HERE / "results"
 FIG = RES / "figures"
 SEC = RES / "sections"
-for d in (RES, FIG, SEC):
-    d.mkdir(parents=True, exist_ok=True)
 
 plt.rcParams.update({"figure.dpi": 140, "font.size": 9, "axes.grid": True,
                      "grid.alpha": 0.3, "axes.axisbelow": True})
@@ -222,10 +222,62 @@ def make_figures(d: OpenFanRotorDesign, tbl: dict):
     fig.tight_layout(); fig.savefig(FIG / "fig7_re_solidity.png", bbox_inches="tight"); plt.close(fig)
 
 
+def verify_against_recorded(d: OpenFanRotorDesign, tbl: dict, chosen: int) -> bool:
+    """Read-only comparison against the recorded design_summary.json."""
+    summary_path = RES / "design_summary.json"
+    if not summary_path.exists():
+        print(f"    FAIL  missing recorded {summary_path}")
+        return False
+    with open(summary_path, encoding="utf-8") as f:
+        ref = json.load(f)
+
+    ok = True
+    if chosen != ref.get("blade_count_selected"):
+        print(f"    FAIL  blade_count_selected {chosen} != recorded {ref.get('blade_count_selected')}")
+        ok = False
+
+    checks = [
+        ("thrust_N", d.thrust_N, ref["dimensional_interpretation"]["thrust_N"]),
+        ("torque_Nm", d.torque_Nm, ref["dimensional_interpretation"]["torque_Nm"]),
+        ("power_W", d.power_W, ref["dimensional_interpretation"]["power_W"]),
+        ("eta_bem", d.eta_bem, ref["performance"]["eta_bem_minimum_induced_loss"]),
+    ]
+    for name, val, target in checks:
+        rel = abs(val - target) / max(abs(target), 1e-12)
+        if rel > 1e-9:
+            print(f"    FAIL  {name}: computed {val:.10g} != recorded {target:.10g} (rel {rel:.3e})")
+            ok = False
+
+    ref_tbl = ref.get("radial_table", {})
+    for col, arr in tbl.items():
+        if col not in ref_tbl:
+            print(f"    FAIL  radial_table missing column {col}")
+            ok = False
+            continue
+        if not np.allclose(arr, ref_tbl[col], rtol=1e-9, atol=1e-12):
+            print(f"    FAIL  radial_table column {col} differs from recorded")
+            ok = False
+
+    print(f"    ==> RECORDED DESIGN CHECK: {'PASS' if ok else 'FAIL'} (read-only)")
+    return ok
+
+
 # =====================================================================================
 # MAIN
 # =====================================================================================
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="BA-OF-01 Phase 1 BEM design driver.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Run BEM design and Gate G0 in read-only mode and verify against recorded results without overwriting.",
+    )
+    args = parser.parse_args(argv)
+
+    if not args.check:
+        for d in (RES, FIG, SEC):
+            d.mkdir(parents=True, exist_ok=True)
+
     print("=" * 78)
     print("BA-OF-01  PHASE 1  --  first-principles open-fan rotor design")
     print("=" * 78)
@@ -250,14 +302,15 @@ def main():
         raise SystemExit("STOP: no blade count satisfies the selection criteria.")
     print(f"    -> SELECTED B = {chosen}  (smallest within 0.5% of best selectable eta)")
 
-    with open(RES / "blade_count_trade.csv", "w", encoding="utf-8") as f:
-        keys = ["n_blades", "feasible", "eta_bem", "max_solidity", "chord_75R_m",
-                "chord_over_D_at_75R", "chord_90R_over_R", "blade_aspect_ratio",
-                "pass_chord_over_D", "pass_aspect_ratio", "pass_solidity",
-                "pass_chord_90R", "SELECTABLE"]
-        f.write(",".join(keys) + "\n")
-        for r in trade:
-            f.write(",".join(str(r.get(k, "")) for k in keys) + "\n")
+    if not args.check:
+        with open(RES / "blade_count_trade.csv", "w", encoding="utf-8") as f:
+            keys = ["n_blades", "feasible", "eta_bem", "max_solidity", "chord_75R_m",
+                    "chord_over_D_at_75R", "chord_90R_over_R", "blade_aspect_ratio",
+                    "pass_chord_over_D", "pass_aspect_ratio", "pass_solidity",
+                    "pass_chord_90R", "SELECTABLE"]
+            f.write(",".join(keys) + "\n")
+            for r in trade:
+                f.write(",".join(str(r.get(k, "")) for k in keys) + "\n")
 
     # ---- STEP 2: the design ---------------------------------------------------
     spec = DesignSpec(**{**asdict(base), "n_blades": chosen})
@@ -298,6 +351,11 @@ def main():
 
     g0 = checks["ALL_PASS"] and indep["pass"]
     print(f"    ==> GATE G0: {'PASS' if g0 else 'FAIL'}")
+
+    if args.check:
+        ok_rec = verify_against_recorded(d, tbl, chosen)
+        print("\nDONE (check mode, no files written)." if (g0 and ok_rec) else "\nDONE -- CHECK FAILED.")
+        return 0 if (g0 and ok_rec) else 1
 
     # ---- STEP 4: artifacts ----------------------------------------------------
     keys = list(tbl.keys())
