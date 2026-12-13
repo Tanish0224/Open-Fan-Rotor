@@ -58,7 +58,8 @@ def main(write):
             print("MISSING or ambiguous result file in", folder)
             ok = False
             continue
-        d = json.load(open(files[0], encoding="utf-8"))
+        with open(files[0], encoding="utf-8") as f:
+            d = json.load(f)
         op = d["operating_point"]
         V0, omega = op["V0"], op["omega"]
         T, Q, P = d["T_N"], d["Q_Nm"], d["P_shaft_W"]
@@ -103,7 +104,8 @@ def main(write):
                       "These are recorded CFD observations, not validated performance."),
             "cases": summary,
         }
-        json.dump(out, open(os.path.join(CAMPAIGN, "campaign_summary.json"), "w", encoding="utf-8"), indent=1)
+        with open(os.path.join(CAMPAIGN, "campaign_summary.json"), "w", encoding="utf-8") as f:
+            json.dump(out, f, indent=1)
         print("wrote cfd_campaign/campaign_summary.json")
     print("ALL STORED VALUES REPRODUCE" if ok else "MISMATCH FOUND")
     return 0 if ok else 1

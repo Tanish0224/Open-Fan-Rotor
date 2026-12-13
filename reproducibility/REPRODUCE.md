@@ -19,6 +19,10 @@ What someone with only this repository can and cannot re-derive.
 
 ```
 python reproducibility/verify_results.py        # read-only: recomputes P, eta and both windows for every case
+python reproducibility/verify_cad.py            # read-only: checks PRIME Gate G1', structural assembly F01-F21, and STEP envelopes
+python reproducibility/verify_aerothermal.py    # read-only: audits PG validity, mesh orthoquality, wall y+, and meshed TE
+python design/run_phase1_design.py --check      # read-only: verifies v03 BEM Gate G0 and recorded design_summary.json
+python design/run_v06_design.py --check         # read-only: verifies v06 BEM closure and recorded design_summary_v06.json
 ```
 
 Two further commands **write files**, so run them on a copy of the repository, not on the published tree:
@@ -28,6 +32,7 @@ python figures/src/make_figures.py              # rewrites figures/cfd and figur
 python design/run_phase1_design.py              # re-runs the BEM design; writes into design/results/ next to the script
 ```
 
+Use `--check` on `run_phase1_design.py` or `run_v06_design.py` for read-only verification. Without `--check`,
 `run_phase1_design.py` writes into the `results/` folder beside itself. Run from the repository it **overwrites the
 recorded design files** and adds a `figures/` folder; run it from a copy of the `design/` folder to leave the
 published files untouched (copy `design/` to a scratch location and run the script there). On a copy, it reproduces
